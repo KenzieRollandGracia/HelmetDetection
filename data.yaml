@@ -1,0 +1,14 @@
+path: N:\University\Semester 7\Computer Vision\Project_LEC
+train: N:\University\Semester 7\Computer Vision\Project_LEC\train\images
+val: N:\University\Semester 7\Computer Vision\Project_LEC\valid\images
+test: N:\University\Semester 7\Computer Vision\Project_LEC\test\images
+nc: 2
+names:
+- With Helmet
+- Without Helmet
+roboflow:
+  workspace: jeev
+  project: bike-helmet-detection-2vdjo-uzil2
+  version: 1
+  license: Public Domain
+  url: https://universe.roboflow.com/jeev/bike-helmet-detection-2vdjo-uzil2/dataset/1
