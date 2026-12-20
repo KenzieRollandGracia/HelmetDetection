@@ -246,4 +246,5 @@ Sistem ini memproses data yang dapat mengidentifikasi orang (plat nomor dan waja
 
 ## 👤 Penulis
 
-`<Nama Anda>` — Mata kuliah Computer Vision, `<Kampus/Tahun>`
+`Reyven Theo Bastian Pribadi 2702244290` — Mata kuliah Computer Vision, `<Binus/2026>`
+`Kenzie Rolland Gracia 2702234232` — Mata kuliah Computer Vision, `<Binus/2026>`
