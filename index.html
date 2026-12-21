@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deteksi Helm dan Plat Nomor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #eceff2;
+    --surface: #ffffff;
+    --ink: #14181d;
+    --muted: #5d6673;
+    --line: #d6dbe1;
+    --asphalt: #1b1f24;
+    --violation: #c8261b;
+    --violation-bg: #fde8e6;
+    --safe: #17794a;
+    --safe-bg: #def3e7;
+    --plate-blue: #1f4fd1;
+    --focus: #1f4fd1;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #0e1115;
+      --surface: #171b21;
+      --ink: #e9ecf0;
+      --muted: #97a1ae;
+      --line: #2a303a;
+      --asphalt: #0a0c0f;
+      --violation: #ff6b5e;
+      --violation-bg: #3a1714;
+      --safe: #5fd394;
+      --safe-bg: #12301f;
+      --plate-blue: #7ea2ff;
+      --focus: #7ea2ff;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-padding-top: 1rem; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: "Public Sans", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  h1, h2, h3, p { margin: 0; }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+  /* ---------- kerangka ---------- */
+  .topbar {
+    background: var(--asphalt);
+    color: #f1f3f5;
+    border-bottom: 4px solid;
+    border-image: repeating-linear-gradient(90deg, #f1f3f5 0 28px, transparent 28px 52px) 1;
+  }
+  .topbar-inner {
+    max-width: 1180px; margin: 0 auto; padding: 14px 20px;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  }
+  .topbar h1 { font-size: 18px; font-weight: 700; letter-spacing: .1px; }
+  .topbar p { font-size: 13px; color: #aab3bf; }
+  .pill {
+    font-size: 13px; padding: 4px 12px; border-radius: 999px;
+    background: #2a3038; color: #c9d0d8; white-space: nowrap;
+  }
+  .pill.ok { background: #14301f; color: #7be0a8; }
+  .pill.bad { background: #3a1714; color: #ff9b91; }
+
+  .layout {
+    max-width: 1180px; margin: 0 auto; padding: 20px;
+    display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 20px; align-items: start;
+  }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+
+  .panel {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+  }
+  .panel + .panel { margin-top: 16px; }
+  .panel-body { padding: 16px; }
+  .panel h2 { font-size: 15px; font-weight: 600; margin-bottom: 12px; }
+
+  /* ---------- unggah ---------- */
+  .dropzone {
+    display: block; width: 100%; text-align: center; cursor: pointer;
+    background: transparent; border: 2px dashed var(--line); border-radius: 8px;
+    padding: 0; overflow: hidden; min-height: 190px; position: relative;
+    transition: border-color .15s, background-color .15s;
+  }
+  .dropzone:hover, .dropzone.drag { border-color: var(--plate-blue); background: color-mix(in srgb, var(--plate-blue) 6%, transparent); }
+  .dropzone .hint { padding: 52px 16px; color: var(--muted); }
+  .dropzone .hint strong { display: block; color: var(--ink); font-size: 15px; margin-bottom: 4px; }
+  .dropzone img { display: block; width: 100%; max-height: 260px; object-fit: contain; background: var(--asphalt); }
+  .filemeta { margin-top: 8px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+
+  /* ---------- pengaturan ---------- */
+  .field { margin-bottom: 14px; }
+  .field:last-child { margin-bottom: 0; }
+  .field label, .field .label { display: flex; justify-content: space-between; gap: 8px; font-weight: 500; margin-bottom: 4px; }
+  .field output { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .field small { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.4; margin-top: 2px; }
+  input[type=range] { width: 100%; accent-color: var(--plate-blue); }
+  select {
+    width: 100%; padding: 8px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
+  }
+  .check { display: flex; gap: 10px; align-items: flex-start; font-weight: 500; }
+  .check input { margin-top: 4px; accent-color: var(--plate-blue); }
+
+  .run {
+    width: 100%; margin-top: 16px; padding: 12px 16px; border: 0; border-radius: 6px; cursor: pointer;
+    background: var(--plate-blue); color: #fff; font-weight: 600; font-size: 15px;
+  }
+  @media (prefers-color-scheme: dark) { .run { color: #0b1020; } }
+  .run:disabled { opacity: .45; cursor: not-allowed; }
+  .run .spin {
+    display: none; width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px;
+    border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+    animation: spin .8s linear infinite;
+  }
+  .run.busy .spin { display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .run .spin { animation-duration: 2.4s; } }
+
+  .error {
+    display: none; margin-top: 12px; padding: 10px 12px; border-radius: 6px;
+    background: var(--violation-bg); color: var(--violation); font-size: 14px;
+  }
+  .error.show { display: block; }
+
+  /* ---------- hasil ---------- */
+  .empty { padding: 72px 24px; text-align: center; color: var(--muted); }
+  .empty strong { display: block; color: var(--ink); font-size: 16px; margin-bottom: 4px; }
+
+  .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-bottom: 1px solid var(--line); }
+  .stat { padding: 14px 16px; border-right: 1px solid var(--line); }
+  .stat:last-child { border-right: 0; }
+  .stat .n { font-size: 26px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .stat .n.alert { color: var(--violation); }
+  .stat .t { font-size: 13px; color: var(--muted); }
+  @media (max-width: 640px) {
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stat:nth-child(2) { border-right: 0; }
+    .stat:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+  }
+
+  .viewer { background: var(--asphalt); }
+  .viewer img { display: block; width: 100%; height: auto; }
+  .viewer-bar {
+    display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 10px 16px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted);
+  }
+  .btn {
+    padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface);
+    cursor: pointer; font-size: 13px; font-weight: 500; text-decoration: none; display: inline-block;
+  }
+  .btn:hover { border-color: var(--plate-blue); }
+
+  .note { padding: 12px 16px; font-size: 14px; background: var(--violation-bg); color: var(--ink); border-top: 1px solid var(--line); }
+
+  .vehicles { padding: 16px; display: grid; gap: 12px; }
+  .vehicle { border: 1px solid var(--line); border-left-width: 6px; border-radius: 8px; padding: 14px 16px; }
+  .vehicle.violation { border-left-color: var(--violation); }
+  .vehicle.safe { border-left-color: var(--safe); }
+  .vehicle-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+  .vehicle-head h3 { font-size: 15px; font-weight: 600; }
+  .vehicle-head .sub { font-size: 13px; color: var(--muted); font-weight: 400; margin-left: 6px; }
+  .badge { font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 4px; }
+  .badge.violation { background: var(--violation-bg); color: var(--violation); }
+  .badge.safe { background: var(--safe-bg); color: var(--safe); }
+
+  .plate-row { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+  .plate {
+    background: #0c0d0f; color: #fff; border: 3px solid #0c0d0f; border-radius: 8px;
+    box-shadow: inset 0 0 0 2px #fff; padding: 6px 18px; min-width: 170px; text-align: center;
+    font-family: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+    font-weight: 700; font-size: 38px; line-height: 1.15; letter-spacing: 2px;
+  }
+  @media (prefers-color-scheme: dark) { .plate { border-color: #f1f3f5; box-shadow: inset 0 0 0 2px #0c0d0f; } }
+  .plate.unread { font-size: 20px; letter-spacing: .5px; font-weight: 600; background: transparent; color: var(--muted); border: 2px dashed var(--line); box-shadow: none; padding: 14px 18px; }
+  .plate-info { font-size: 13.5px; color: var(--muted); display: grid; gap: 6px; }
+  .plate-info .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .chip { padding: 2px 8px; border-radius: 4px; font-size: 12.5px; font-weight: 500; background: var(--paper); color: var(--ink); }
+  .chip.ok { background: var(--safe-bg); color: var(--safe); }
+  .chip.warn { background: var(--violation-bg); color: var(--violation); }
+  .crops { display: flex; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
+  .crops figure { margin: 0; }
+  .crops img { display: block; height: 64px; width: auto; max-width: 260px; object-fit: contain; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+  .crops figcaption { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+  .plain { font-size: 14px; color: var(--muted); }
+
+  .privacy { margin-top: 16px; font-size: 12.5px; color: var(--muted); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div>
+      <h1>Deteksi helm dan plat nomor</h1>
+      <p>Unggah foto motor di jalan. Sistem menandai pengendara tanpa helm dan membaca plat nomornya.</p>
+    </div>
+    <span id="health" class="pill">Memeriksa server...</span>
+  </div>
+</header>
+
+<main class="layout">
+  <aside>
+    <section class="panel">
+      <div class="panel-body">
+        <h2>Foto</h2>
+        <button type="button" id="dropzone" class="dropzone" aria-label="Pilih atau jatuhkan foto di sini">
+          <div class="hint" id="hint">
+            <strong>Jatuhkan foto di sini</strong>
+            atau klik untuk memilih. Anda juga bisa menempel dengan Ctrl+V.
+          </div>
+          <img id="preview" alt="Pratinjau foto yang dipilih" hidden>
+        </button>
+        <input id="file" class="sr" type="file" accept="image/jpeg,image/png,image/bmp,image/webp" tabindex="-1">
+        <p class="filemeta" id="filemeta">JPG, PNG, BMP, atau WebP. Maksimum 10 MB.</p>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-body">
+        <h2>Pengaturan</h2>
+
+        <div class="field">
+          <label for="conf">Confidence minimum <output id="confOut">0,35</output></label>
+          <input id="conf" type="range" min="0.05" max="0.90" step="0.05" value="0.35">
+          <small>Turunkan jika motor atau plat tidak terdeteksi. Naikkan jika banyak deteksi salah.</small>
+        </div>
+
+        <div class="field">
+          <label for="imgsz">Ukuran input model</label>
+          <select id="imgsz">
+            <option value="640" selected>640 (cepat)</option>
+            <option value="800">800</option>
+            <option value="960">960 (plat kecil atau jauh)</option>
+            <option value="1280">1280 (paling lambat)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="expand">Perluas area motor <output id="expandOut">0,0</output></label>
+          <input id="expand" type="range" min="0" max="0.6" step="0.1" value="0">
+          <small>Naikkan ke 0,3 jika plat terdeteksi tetapi tidak terhubung ke motornya.</small>
+        </div>
+
+        <div class="field">
+          <label class="check"><input id="ocrall" type="checkbox"> <span>Baca plat semua motor<small>Bawaan: hanya motor tanpa helm.</small></span></label>
+        </div>
+
+        <button type="button" id="run" class="run" disabled><span class="spin" aria-hidden="true"></span><span id="runLabel">Pilih foto dulu</span></button>
+        <div id="error" class="error" role="alert"></div>
+      </div>
+    </section>
+
+    <p class="privacy">Foto diproses di server Anda sendiri dan tidak disimpan. Hasil bacaan plat tidak dijamin benar, jadi periksa ulang secara manual sebelum dipakai.</p>
+  </aside>
+
+  <section class="panel" id="results" aria-live="polite">
+    <div class="empty" id="empty">
+      <strong>Belum ada hasil</strong>
+      Pilih foto, lalu tekan tombol deteksi.
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  "use strict";
+
+  const $ = (s) => document.querySelector(s);
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  };
+  const MAX_BYTES = 10 * 1024 * 1024;
+  const ID = (new Intl.NumberFormat("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+
+  const dz = $("#dropzone"), input = $("#file"), preview = $("#preview"), hint = $("#hint");
+  const meta = $("#filemeta"), runBtn = $("#run"), runLabel = $("#runLabel"), errBox = $("#error");
+  const results = $("#results");
+
+  let file = null, busy = false, previewUrl = null;
+
+  /* ---------- status server ---------- */
+  async function checkHealth() {
+    const pill = $("#health");
+    try {
+      const r = await fetch("/api/health");
+      if (!r.ok) throw new Error();
+      const h = await r.json();
+      pill.textContent = "Model siap";
+      pill.title = h.weights;
+      pill.className = "pill ok";
+    } catch (_) {
+      pill.textContent = "Server tidak terjangkau";
+      pill.className = "pill bad";
+    }
+  }
+
+  /* ---------- pilih file ---------- */
+  function showError(msg) {
+    errBox.textContent = msg;
+    errBox.classList.toggle("show", Boolean(msg));
+  }
+
+  function setFile(f) {
+    showError("");
+    if (!f) return;
+    if (!/^image\//.test(f.type)) { showError("File harus berupa gambar (JPG, PNG, BMP, atau WebP)."); return; }
+    if (f.size > MAX_BYTES) { showError("Ukuran file melebihi 10 MB. Perkecil fotonya dulu."); return; }
+    file = f;
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = URL.createObjectURL(f);
+    preview.src = previewUrl;
+    preview.hidden = false;
+    hint.hidden = true;
+    meta.textContent = f.name + " (" + (f.size / 1024).toFixed(0) + " KB)";
+    updateRunState();
+  }
+
+  function updateRunState() {
+    runBtn.disabled = !file || busy;
+    runLabel.textContent = busy ? "Memproses..." : (file ? "Deteksi" : "Pilih foto dulu");
+    runBtn.classList.toggle("busy", busy);
+  }
+
+  dz.addEventListener("click", () => input.click());
+  input.addEventListener("change", () => setFile(input.files[0]));
+  ["dragenter", "dragover"].forEach((ev) =>
+    dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("drag"); }));
+  ["dragleave", "drop"].forEach((ev) =>
+    dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("drag"); }));
+  dz.addEventListener("drop", (e) => setFile(e.dataTransfer.files[0]));
+  window.addEventListener("paste", (e) => {
+    const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
+    if (item) setFile(item.getAsFile());
+  });
+
+  /* ---------- pengaturan ---------- */
+  const fmt1 = (v) => Number(v).toFixed(1).replace(".", ",");
+  $("#conf").addEventListener("input", (e) => { $("#confOut").textContent = ID.format(e.target.value); });
+  $("#expand").addEventListener("input", (e) => { $("#expandOut").textContent = fmt1(e.target.value); });
+
+  /* ---------- kirim ke server ---------- */
+  function detailToText(detail) {
+    if (!detail) return "";
+    if (typeof detail === "string") return detail;
+    if (Array.isArray(detail)) return detail.map((d) => d.msg || JSON.stringify(d)).join("; ");
+    return JSON.stringify(detail);
+  }
+
+  async function run() {
+    if (!file || busy) return;
+    busy = true; updateRunState(); showError("");
+
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("conf", $("#conf").value);
+    fd.append("imgsz", $("#imgsz").value);
+    fd.append("plate_expand", $("#expand").value);
+    fd.append("ocr_all", $("#ocrall").checked ? "true" : "false");
+
+    try {
+      const r = await fetch("/api/detect", { method: "POST", body: fd });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(detailToText(data.detail) || "Server mengembalikan kesalahan " + r.status + ".");
+      render(data);
+    } catch (e) {
+      const offline = e instanceof TypeError;
+      showError(offline ? "Tidak bisa menghubungi server. Pastikan app.py masih berjalan." : e.message);
+    } finally {
+      busy = false; updateRunState();
+    }
+  }
+  runBtn.addEventListener("click", run);
+
+  /* ---------- tampilkan hasil ---------- */
+  function stat(n, label, alert) {
+    const d = el("div", "stat");
+    d.append(el("div", "n" + (alert ? " alert" : ""), String(n)), el("div", "t", label));
+    return d;
+  }
+
+  function plateBlock(v) {
+    const wrap = el("div");
+    if (!v.plate) {
+      wrap.append(el("p", "plain", v.violation
+        ? "Plat tidak terdeteksi pada motor ini. Coba naikkan ukuran input atau perluas area motor."
+        : "Plat tidak terdeteksi."));
+      return wrap;
+    }
+    const ocr = v.plate.ocr;
+    if (!ocr) {
+      wrap.append(el("p", "plain", "Plat terdeteksi (confidence " + ID.format(v.plate.det_conf) +
+        "). Pembacaan dilewati karena pengendara berhelm. Aktifkan \"Baca plat semua motor\" untuk membacanya."));
+      return wrap;
+    }
+
+    const row = el("div", "plate-row");
+    const plate = el("div", "plate" + (ocr.text ? "" : " unread"), ocr.text || "Tidak terbaca");
+    const info = el("div", "plate-info");
+    const r1 = el("div", "row");
+    r1.append(el("span", "", "Keyakinan OCR " + Math.round(ocr.conf * 100) + "%"));
+    r1.append(el("span", "chip " + (ocr.format_valid ? "ok" : "warn"),
+      ocr.format_valid ? "Format plat sesuai" : "Format plat tidak sesuai"));
+    info.append(r1, el("span", "", "Keyakinan deteksi plat " + Math.round(v.plate.det_conf * 100) + "%"));
+    if (ocr.text) {
+      const copy = el("button", "btn", "Salin teks plat");
+      copy.type = "button";
+      copy.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(ocr.text); copy.textContent = "Tersalin"; }
+        catch (_) { copy.textContent = "Gagal menyalin"; }
+        setTimeout(() => { copy.textContent = "Salin teks plat"; }, 1500);
+      });
+      const r2 = el("div", "row"); r2.append(copy); info.append(r2);
+    }
+    row.append(plate, info);
+    wrap.append(row);
+
+    const crops = el("div", "crops");
+    [["Potongan plat", ocr.crop], ["Hasil pra-pemrosesan (dibaca OCR)", ocr.processed]].forEach(([cap, src]) => {
+      if (!src) return;
+      const fig = el("figure"), img = el("img");
+      img.src = src; img.alt = cap;
+      fig.append(img, el("figcaption", "", cap));
+      crops.append(fig);
+    });
+    wrap.append(crops);
+    return wrap;
+  }
+
+  function vehicleCard(v) {
+    const card = el("article", "vehicle " + (v.violation ? "violation" : "safe"));
+    const head = el("div", "vehicle-head");
+    const title = el("h3", "", "Motor " + v.id);
+    title.append(el("span", "sub", v.class + ", keyakinan " + Math.round(v.conf * 100) + "%"));
+    head.append(title, el("span", "badge " + (v.violation ? "violation" : "safe"),
+      v.violation ? "Tanpa helm" : "Berhelm"));
+    card.append(head, plateBlock(v));
+    return card;
+  }
+
+  function render(d) {
+    results.replaceChildren();
+
+    const s = d.summary;
+    const stats = el("div", "stats");
+    stats.append(
+      stat(s.motorbikes, "Motor terdeteksi"),
+      stat(s.violations, "Tanpa helm", s.violations > 0),
+      stat(s.plates_read, "Plat terbaca"),
+      stat((d.timing_ms.total / 1000).toFixed(1).replace(".", ",") + " dtk", "Waktu proses")
+    );
+    results.append(stats);
+
+    const bar = el("div", "viewer-bar");
+    bar.append(el("span", "", "Gambar hasil, " + d.width + " x " + d.height + " piksel. Merah: tanpa helm, hijau: berhelm, biru: plat."));
+    const dl = el("a", "btn", "Unduh gambar");
+    dl.href = d.image; dl.download = "hasil-deteksi.jpg";
+    bar.append(dl);
+    results.append(bar);
+
+    const viewer = el("div", "viewer"), img = el("img");
+    img.src = d.image; img.alt = "Gambar dengan kotak deteksi motor dan plat";
+    viewer.append(img);
+    results.append(viewer);
+
+    if (s.motorbikes === 0) {
+      results.append(el("div", "note",
+        "Tidak ada motor terdeteksi. Turunkan confidence minimum atau pilih ukuran input 960, lalu coba lagi."));
+    } else if (s.unassigned_plates > 0) {
+      results.append(el("div", "note",
+        s.unassigned_plates + " plat terdeteksi tetapi tidak terhubung ke motor mana pun. Coba naikkan \"Perluas area motor\"."));
+    }
+
+    if (d.vehicles.length) {
+      const list = el("div", "vehicles");
+      d.vehicles.forEach((v) => list.append(vehicleCard(v)));
+      results.append(list);
+    }
+    results.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  }
+
+  updateRunState();
+  checkHealth();
+})();
+</script>
+</body>
+</html>
