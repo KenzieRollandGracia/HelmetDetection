@@ -103,10 +103,8 @@ Kecepatan inference YOLO ≈ 4,1 ms/gambar di T4 (belum termasuk OCR).
 ├── requirements.txt
 ├── train_colab.ipynb        # training di Google Colab (merge dataset → train → evaluasi)
 ├── inference_local.py       # inference lokal: gambar / video / webcam
-├── models/
-│   └── best.pt              # bobot hasil training (atau unduh dari Releases)
-├── assets/                  # screenshot, GIF demo, confusion matrix
-└── samples/                 # contoh gambar/video uji (opsional)
+└── best.pt                  # bobot hasil training
+
 ```
 
 ---
