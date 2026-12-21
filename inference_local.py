@@ -1,36 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-==============================================================================
- inference_local.py  -  Deteksi Helm + Pembacaan Plat Nomor (CPU, lokal)
-==============================================================================
-Pipeline (urutan yang bisa dijelaskan saat live code walkthrough):
-
-  [1] YOLOv8n (best.pt)  -> deteksi 3 kelas (label mengikuti dataset):
-                            motorbike_helmet     = motor + pengendara BERHELM
-                            motorbike_no_helmet  = motor + pengendara TANPA HELM
-                            plate                = plat nomor
-  [2] Tracking ByteTrack -> setiap motor mendapat track_id (video)
-  [3] Spatial Logic      -> plat "milik" motor mana? (center point + IoA terhadap
-                            bbox motor; bbox motor terkecil yang memuat plat menang)
-  [4] Aturan pelanggaran -> bbox motor berkelas motorbike_no_helmet => PELANGGAR
-  [5] Crop plat + OpenCV -> grayscale, upscaling, CLAHE, threshold (Otsu)
-  [6] EasyOCR            -> baca teks plat, rapikan formatnya (mis. "B 1234 XYZ")
-  [7] Output             -> gambar bounding box, teks plat di layar,
-                            simpan bukti (foto + crop) dan log CSV + log teks
-
-Contoh pemakaian:
-  python inference_local.py --source foto.jpg
-  python inference_local.py --source folder_gambar/
-  python inference_local.py --source rekaman.mp4 --show --save-video
-  python inference_local.py --source 0 --show            # webcam
-  python inference_local.py --source rekaman.mp4 --ocr-all   # OCR semua plat
-
-Install (sekali saja):
-  pip install ultralytics easyocr opencv-python
-==============================================================================
-"""
-
 import argparse
 import csv
 import logging
@@ -48,18 +15,17 @@ import numpy as np
 from ultralytics import YOLO
 import easyocr
 
-# ==============================================================================
 # 1. KONFIGURASI GLOBAL
-# ==============================================================================
 
-# Nama kelas (harus sama persis dengan nama saat training di notebook)
+
+# Nama kelas 
 BIKE_HELMET = "motorbike_helmet"          # motor + pengendara berhelm
 BIKE_NO_HELMET = "motorbike_no_helmet"    # motor + pengendara tanpa helm  => PELANGGAR
 PLATE = "plate"
 BIKE_CLASSES = {BIKE_HELMET, BIKE_NO_HELMET}
 REQUIRED_CLASSES = {BIKE_HELMET, BIKE_NO_HELMET, PLATE}
 
-# Warna bounding box (format OpenCV = BGR, bukan RGB!)
+# Warna bounding box
 COLORS = {
     BIKE_HELMET:    (0, 255, 0),      # hijau  = aman
     BIKE_NO_HELMET: (0, 0, 255),      # merah  = pelanggar
@@ -69,11 +35,10 @@ COLORS = {
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 VIDEO_EXT = {".mp4", ".avi", ".mov", ".mkv", ".m4v"}
 
-# Karakter yang boleh dibaca OCR (plat Indonesia hanya huruf kapital & angka)
+
 OCR_ALLOWLIST = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
-# Pola plat Indonesia: 1-2 huruf (wilayah) + 1-4 angka + 0-3 huruf (seri)
-# contoh: B 1234 XYZ | D 123 AB | AB 1234 CD
+
 PLATE_PATTERN = re.compile(r"^([A-Z]{1,2})(\d{1,4})([A-Z]{0,3})$")
 
 FONT = cv2.FONT_HERSHEY_SIMPLEX
@@ -86,11 +51,8 @@ CSV_FIELDS = [
 
 log = logging.getLogger("helmet_alpr")
 
+# 2. FUNGSI GEOMETRI 
 
-# ==============================================================================
-# 2. FUNGSI GEOMETRI (inti dari Spatial Logic)
-#    Semua box berformat (x1, y1, x2, y2) dalam piksel.
-# ==============================================================================
 def box_area(b) -> float:
     return max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
 
@@ -112,33 +74,23 @@ def center_inside(inner, outer) -> bool:
 
 
 def ioa(inner, outer) -> float:
-    """
-    Intersection over Area (dari box kecil / 'inner').
-    Beda dengan IoU: pembaginya HANYA luas box kecil, jadi nilainya 1.0
-    jika box kecil sepenuhnya di dalam box besar. IoU biasa tidak cocok di sini
-    karena box helm jauh lebih kecil dari box motor (IoU-nya selalu kecil).
-    """
+
     a = box_area(inner)
     return intersection_area(inner, outer) / a if a > 0 else 0.0
 
 
 def is_inside(inner, outer, ioa_thr: float) -> bool:
-    """Kriteria 'milik' = titik tengah di dalam ATAU sebagian besar area di dalam."""
     return center_inside(inner, outer) or ioa(inner, outer) >= ioa_thr
 
 
 def expand_box(b, ratio: float):
-    """
-    Perlebar box ke samping (ratio/2 di tiap sisi) dan ke BAWAH (ratio x tinggi).
-    Dipakai hanya untuk mencocokkan plat ke box motor: jika box motor hanya menutupi
-    badan/pengendara, plat (di belakang motor) bisa jatuh sedikit di bawah box itu.
-    """
+
     w, h = b[2] - b[0], b[3] - b[1]
     return (b[0] - w * ratio / 2, b[1], b[2] + w * ratio / 2, b[3] + h * ratio)
 
 
 def crop_box(img: np.ndarray, box, pad: float = 0.0) -> Optional[np.ndarray]:
-    """Crop gambar sesuai box + padding relatif (pad=0.1 -> 10% lebih lebar)."""
+
     h, w = img.shape[:2]
     x1, y1, x2, y2 = box
     bw, bh = x2 - x1, y2 - y1
@@ -150,10 +102,8 @@ def crop_box(img: np.ndarray, box, pad: float = 0.0) -> Optional[np.ndarray]:
         return None
     return img[y1:y2, x1:x2].copy()
 
-
-# ==============================================================================
 # 3. STRUKTUR DATA
-# ==============================================================================
+
 @dataclass
 class Detection:
     name: str                     # nama kelas
@@ -195,20 +145,19 @@ class Record:
     last_ocr_frame: int = -10 ** 9
     bike_box: Optional[tuple] = None
     plate_box: Optional[tuple] = None
-    proc_img: Optional[np.ndarray] = None   # hasil preprocessing plat (sementara)
-    dirty: bool = True                      # True = ada data baru yg harus disimpan
+    proc_img: Optional[np.ndarray] = None  
+    dirty: bool = True                    
     evidence: str = ""
     bike_crop: str = ""
     plate_crop: str = ""
-    plate_proc: str = ""
+    
 
     def score(self) -> float:
         return self.ocr_conf + (0.3 if self.plate_valid else 0.0)
 
 
-# ==============================================================================
 # 4. OCR PLAT NOMOR (Preprocessing OpenCV + EasyOCR)
-# ==============================================================================
+
 def preprocess_plate(crop: np.ndarray, target_h: int = 120) -> Dict[str, np.ndarray]:
     """
     Memperjelas crop plat sebelum dibaca OCR. Mengembalikan 2 varian:
@@ -258,7 +207,7 @@ def format_plate(raw: str) -> Tuple[str, bool]:
 
 class PlateOCR:
     def __init__(self, gpu: bool = False):
-        log.info("Memuat EasyOCR (pertama kali akan mengunduh model, mohon tunggu)...")
+        log.info("Memuat EasyOCR...")
         self.reader = easyocr.Reader(["en"], gpu=gpu, verbose=False)
 
     def _read_variant(self, img: np.ndarray) -> Tuple[str, float]:
@@ -300,9 +249,8 @@ class PlateOCR:
         return best[:4]
 
 
-# ==============================================================================
 # 5. PROCESSOR UTAMA (deteksi -> logika -> OCR -> gambar -> simpan -> log)
-# ==============================================================================
+
 class ViolationProcessor:
     def __init__(self, args, model: YOLO, ocr: PlateOCR):
         self.args = args
@@ -338,19 +286,16 @@ class ViolationProcessor:
         self.min_hits = args.min_hits
         self.is_video = False
 
-    # ---------------------------------------------------------------- sumber
     def begin_source(self, name: str, is_video: bool):
         self.flush()
         self.source_name = name
         self.source_tag = re.sub(r"[^A-Za-z0-9_-]", "_", Path(name).stem or name)
-        # Video: butuh beberapa frame berturut-turut agar tidak false alarm.
-        # Gambar tunggal: 1 kali deteksi sudah cukup.
+
         self.is_video = is_video
         self.min_hits = self.args.min_hits if is_video else 1
         if is_video:
             self.model.predictor = None    # reset tracker agar ID mulai dari awal
 
-    # ---------------------------------------------------------------- deteksi
     def detect(self, frame: np.ndarray, use_tracking: bool) -> List[Detection]:
         a = self.args
         if use_tracking:
@@ -379,7 +324,6 @@ class ViolationProcessor:
                                   int(i) if i is not None else None))
         return dets
 
-    # --------------------------------------------------------------- diagnosa
     def report_detections(self, dets: List[Detection], frame_idx: int):
         """Ringkas hasil YOLO mentah (sebelum logika pelanggaran) agar mudah men-debug."""
         a = self.args
@@ -400,7 +344,6 @@ class ViolationProcessor:
                 log.info("           %-14s conf=%.2f box=%s", d.name, d.conf,
                          tuple(int(v) for v in d.box))
 
-    # ----------------------------------------------------------- spatial logic
     def build_groups(self, dets: List[Detection], use_tracking: bool) -> List[BikeGroup]:
         """Hubungkan setiap plat ke motor pemiliknya."""
         bikes = sorted((d for d in dets if d.name in BIKE_CLASSES),
@@ -415,7 +358,6 @@ class ViolationProcessor:
             if d.name != PLATE:
                 continue
 
-            # Area pencocokan boleh diperlebar (--plate-expand, default 0)
             def ref(g):
                 if self.args.plate_expand > 0:
                     return expand_box(g.det.box, self.args.plate_expand)
@@ -425,13 +367,11 @@ class ViolationProcessor:
                      if is_inside(d.box, ref(g), self.args.inside_thr)]
             if not cands:
                 continue
-            # Jika motor saling tumpang tindih, pilih bbox motor TERKECIL
-            # (paling spesifik) sebagai pemilik plat.
+            
             owner = min(cands, key=lambda g: box_area(g.det.box))
             owner.plates.append(d)
         return groups
 
-    # ---------------------------------------------------------------- proses
     def process(self, frame: np.ndarray, frame_idx: int, use_tracking: bool) -> np.ndarray:
         a = self.args
         dets = self.detect(frame, use_tracking)
@@ -441,16 +381,16 @@ class ViolationProcessor:
 
         for g in groups:
             tid = g.track_id
-            if tid is None:                # tracker belum memberi ID -> lewati
+            if tid is None:              
                 continue
 
-            # ---- ATURAN PELANGGARAN: kelas motor = motorbike_no_helmet ----
+            # ATURAN PELANGGARAN: kelas motor
             if g.no_helmet:
                 self.hits[tid] = self.hits.get(tid, 0) + 1
             confirmed = self.hits.get(tid, 0) >= self.min_hits
-            g.confirmed = confirmed                          # type: ignore[attr-defined]
+            g.confirmed = confirmed                         
 
-            # OCR hanya untuk pelanggar (atau semua plat jika --ocr-all)
+            # OCR hanya untuk pelanggar 
             plate = g.best_plate
             eligible = confirmed or (a.ocr_all and plate is not None)
             if not eligible:
@@ -473,9 +413,9 @@ class ViolationProcessor:
             if new_status != rec.status:
                 rec.status, rec.dirty = new_status, True
             rec.bike_box = g.det.box
-            g.rec = rec                                      # type: ignore[attr-defined]
+            g.rec = rec                                   
 
-            # ---- CROP PLAT + OCR (dibatasi agar CPU tidak kewalahan) ----
+            # CROP PLAT + OCR
             if (plate is not None and rec.ocr_tries < a.max_ocr
                     and frame_idx - rec.last_ocr_frame >= a.ocr_every):
                 crop = crop_box(frame, plate.box, pad=0.10)
@@ -496,13 +436,11 @@ class ViolationProcessor:
 
         annotated = self.draw(frame, dets, group_of)
 
-        # ---- Simpan bukti HANYA untuk record yang baru / membaik ----
         for rec in self.records.values():
             if rec.dirty:
                 self.save_files(rec, frame, annotated)
         return annotated
 
-    # ------------------------------------------------------------- menggambar
     @staticmethod
     def _label(img, box, color, text, thickness=2, text_scale=0.5):
         x1, y1, x2, y2 = (int(v) for v in box)
@@ -528,7 +466,7 @@ class ViolationProcessor:
                     label = f"{d.name} #{g.track_id} {d.conf:.2f}"
                     if getattr(g, "confirmed", False):
                         label += " | PELANGGAR"
-                        thick = 4          # tebalkan box pelanggar
+                        thick = 4          
             self._label(img, d.box, color, label, thick)
 
             # Tampilkan teks plat hasil OCR tepat di bawah box plat
@@ -546,13 +484,11 @@ class ViolationProcessor:
                                     (255, 255, 255), 2, cv2.LINE_AA)
 
         n_viol = sum(r.status == "VIOLATION" for r in self.records.values())
-        cv2.putText(img, f"Pelanggar: {n_viol}", (10, 28), FONT, 0.8,
-                    (0, 0, 255), 2, cv2.LINE_AA)
+
         cv2.putText(img, f"Deteksi: {len(dets)} (conf>={self.args.conf})", (10, 56), FONT,
                     0.6, (255, 255, 255), 2, cv2.LINE_AA)
         return img
 
-    # ----------------------------------------------------------------- simpan
     def save_files(self, rec: Record, frame: np.ndarray, annotated: np.ndarray):
         """Simpan foto bukti + crop. Nama file tetap -> otomatis menimpa versi lama
         saat hasil OCR membaik."""
@@ -582,7 +518,7 @@ class ViolationProcessor:
             rec.plate_proc = rel(p)
         rec.dirty = False
 
-    # -------------------------------------------------------------------- log
+    # log
     def flush(self):
         """Tulis semua record sumber saat ini ke CSV + log teks, lalu kosongkan."""
         if not self.records:
@@ -603,7 +539,7 @@ class ViolationProcessor:
                     "evidence_image": rec.evidence,
                     "bike_crop": rec.bike_crop,
                     "plate_crop": rec.plate_crop,
-                    "plate_crop_processed": rec.plate_proc,
+     
                 }
                 w.writerow(row)
                 log.info("[LOG] %s | id=%s | %s | plat=%s | foto=%s",
@@ -612,10 +548,8 @@ class ViolationProcessor:
         self.records.clear()
         self.hits.clear()
 
-
-# ==============================================================================
 # 6. RUNNER: gambar, video, webcam
-# ==============================================================================
+
 def show_frame(win: str, img: np.ndarray, wait: int) -> bool:
     """Tampilkan frame (diperkecil jika terlalu besar). Return True jika user tekan 'q'."""
     h, w = img.shape[:2]
@@ -677,13 +611,11 @@ def run_video(proc: ViolationProcessor, src, label: str, args) -> bool:
         cap.release()
         if writer is not None:
             writer.release()
-        proc.flush()           # pastikan log tertulis walau dihentikan di tengah jalan
+        proc.flush()           
     return quit_all
 
-
-# ==============================================================================
 # 7. MAIN
-# ==============================================================================
+
 def parse_args():
     p = argparse.ArgumentParser(description="Deteksi helm + OCR plat nomor (CPU)")
     p.add_argument("--weights", default="best.pt", help="path model hasil training")
@@ -724,7 +656,7 @@ def main():
         format="%(asctime)s | %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S",
         handlers=[logging.FileHandler(out / "run.log", encoding="utf-8"),
-                  logging.StreamHandler(sys.stdout)],   # StreamHandler = print ke layar
+                  logging.StreamHandler(sys.stdout)],   
     )
 
     if not Path(args.weights).exists():
@@ -735,10 +667,9 @@ def main():
     ocr = PlateOCR(gpu=args.ocr_gpu)
     proc = ViolationProcessor(args, model, ocr)
 
-    # ---- Tentukan jenis sumber ----
     src = args.source
     try:
-        if src.isdigit():                                # webcam
+        if src.isdigit():                                
             run_video(proc, int(src), f"webcam{src}", args)
         else:
             p = Path(src)
